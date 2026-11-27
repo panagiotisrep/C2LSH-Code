@@ -154,7 +154,7 @@ typedef struct _C2LSH_Initializor {
  * Initialize the algorithm parameter structure
  */
 void Initialize(PC2LSH_InitializorT initializor, PPointT* dataSetPoints, int nPoints, int dimension,
-		double maxCoordinate, char* folderPath, double c = 3, bool useCt = true);
+		double maxCoordinate, char* folderPath, double c = 3, bool useCt = true, double delta = 0.01);
 
 /*
  * Write all projected points to file

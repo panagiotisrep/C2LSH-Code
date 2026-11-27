@@ -186,7 +186,7 @@ void ReadHashTables(PC2LSH_InitializorT initializor) {
 
 // Initialize the algorithm parameter structure
 void Initialize(PC2LSH_InitializorT initializor, PPointT* dataSetPoints, int nPoints, int dimension,
-		double maxCoordinate, char* folderPath, double c, bool useCt) {
+		double maxCoordinate, char* folderPath, double c, bool useCt, double delta) {
 	initializor->dataSetPoints = dataSetPoints;
 	initializor->nPoints = nPoints;
 	initializor->dimension = dimension;
@@ -194,7 +194,7 @@ void Initialize(PC2LSH_InitializorT initializor, PPointT* dataSetPoints, int nPo
 
 	strcpy(initializor->folderPath, folderPath);
 
-	// We fix <w> = 1 and <c> = 3
+	// We fix <w> = 1
 	initializor->w = 1;
 	initializor->c = c;
 
@@ -206,8 +206,8 @@ void Initialize(PC2LSH_InitializorT initializor, PPointT* dataSetPoints, int nPo
 	// We set <beta> to be 100/n
 	initializor->b = ((double) 100) / nPoints;
 
-	// <delta> = 1 - ps
-	initializor->ps = 0.99;
+	// <delta> is the error probability, 0 < delta < 1, and ps = 1 - delta
+	initializor->ps = 1 - delta;
 
 	double beta = initializor->b;
 	double temp = sqrt(log(2 / beta) / log(1 / (1 - initializor->ps)));

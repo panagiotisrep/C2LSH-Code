@@ -26,12 +26,13 @@ void usage() {
 	printf("-b  {integer}\t the page size\n");
 	printf("-nid{integer}\t the number of id in each counting in RAM mode\n");
 	printf("-rf {string}\t the folder path of results\n");
-	printf("-c  {double}\t the approximate ratio, [c = 3] in default\n");
+	printf("-c  {integer}\t the approximate ratio, at least 2, [c = 3] in default\n");
+	printf("-delta {double}\t the error probability, between 0 and 1, [delta = 0.01] in default\n");
 	printf("-useCt {1 or 0}\t If [useCt = 1] then use <Ct> as the count threshold.\n\t\t Otherwise, use <l>. [useCt = 1] in default.\n");
 	printf("\n");
 
 	printf("1. Construct hash tables.\n");
-	printf("   Parameter list: -n -d -ds -pf [-c]\n");
+	printf("   Parameter list: -n -d -ds -pf [-c] [-delta]\n");
 	printf("\n");
 
 	printf("2. Generate the ground truth file.\n");
@@ -39,11 +40,11 @@ void usage() {
 	printf("\n");
 
 	printf("3. Process queries by external I/O.\n");
-	printf("   Parameter list: -n -d -ds -qn -qs -pf -gt -b [-k] [-c] [-useCt] [-rf]\n");
+	printf("   Parameter list: -n -d -ds -qn -qs -pf -gt -b [-k] [-c] [-delta] [-useCt] [-rf]\n");
 	printf("\n");
 
 	printf("4. Process queries in RAM\n");
-	printf("   Parameter list: -n -d -ds -qn -qs -pf -gt [-nid] [-k] [-c] [-useCt] [-rf]\n");
+	printf("   Parameter list: -n -d -ds -qn -qs -pf -gt [-nid] [-k] [-c] [-delta] [-useCt] [-rf]\n");
 	printf("\n");
 }
 
@@ -84,7 +85,7 @@ void GetNextWord(char *str, char *word) {
  * When k == -1, it processes {1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100}-NN queries with each query point.
  * When k != -1, it processes only k-NN query with each query point.
  */
-void ProcessQueries_RAM(PC2LSH_InitializorT initializor, char* ds, int qn, char *qs, char* pf, char* gt, char* rf, int k = -1, double c = 3, bool useCt = true) {
+void ProcessQueries_RAM(PC2LSH_InitializorT initializor, char* ds, int qn, char *qs, char* pf, char* gt, char* rf, int k = -1, double c = 3, bool useCt = true, double delta = 0.01) {
 	// Initialize the random seed.
 	srand((unsigned) time(NULL));
 
@@ -92,7 +93,7 @@ void ProcessQueries_RAM(PC2LSH_InitializorT initializor, char* ds, int qn, char 
 	readDataSetFromFile(ds);
 
 	// Initialize the algorithm structure.
-	Initialize(initializor, dataSetPoints, nPoints, pointsDimension, maxCoordinate, pf, c, useCt);
+	Initialize(initializor, dataSetPoints, nPoints, pointsDimension, maxCoordinate, pf, c, useCt, delta);
 
 	ReadHashTables(initializor);
 	//PrepareForCounting(initializor);
@@ -263,7 +264,7 @@ void ProcessQueries_RAM(PC2LSH_InitializorT initializor, char* ds, int qn, char 
  * When k == -1, it processes {1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100}-NN queries with each query point.
  * When k != -1, it processes only k-NN query with each query point.
  */
-void ProcessQueries_External(PC2LSH_InitializorT initializor, char* ds, int qn, char *qs, char* pf, char* gt, int b, char* rf, int k = -1, double c = 3, bool useCt = true) {
+void ProcessQueries_External(PC2LSH_InitializorT initializor, char* ds, int qn, char *qs, char* pf, char* gt, int b, char* rf, int k = -1, double c = 3, bool useCt = true, double delta = 0.01) {
 	// Initialize the random seed.
 	srand((unsigned) time(NULL));
 
@@ -271,7 +272,7 @@ void ProcessQueries_External(PC2LSH_InitializorT initializor, char* ds, int qn, 
 	readDataSetFromFile(ds);
 
 	// Initialize the algorithm structure.
-	Initialize(initializor, dataSetPoints, nPoints, pointsDimension, maxCoordinate, pf, c, useCt);
+	Initialize(initializor, dataSetPoints, nPoints, pointsDimension, maxCoordinate, pf, c, useCt, delta);
 
 	// Read the index file.
 	ReadIndexInfo(initializor);
@@ -466,6 +467,8 @@ int main(int nargs, char **args) {
 	char rf[200] = ""; // the folder path of results
 	double c = 3; // the approximate ratio
 	bool useCt = true; // use Ct or l as count threshold
+	double delta = 0.01; // the error probability
+	bool deltaGiven = false;
 
 
 	int cnt = 1;
@@ -538,12 +541,22 @@ int main(int nargs, char **args) {
 			printf("%d\n", nid);
 		} else if (strcmp(para, "c") == 0) {
 			c = atof(arg);
-			if (c != 3 && c != 2) {
+			// The search radius is multiplied by <c> and kept as an integer.
+			if (c < 2 || c != floor(c)) {
 				failed = true;
-				printf("Currently, we only support c = 2 or c = 3.\n");
+				printf("c must be an integer of at least 2.\n");
 				break;
 			}
 			printf("%lf\n", c);
+		} else if (strcmp(para, "delta") == 0) {
+			delta = atof(arg);
+			if (!(delta > 0 && delta < 1)) {
+				failed = true;
+				printf("delta must be between 0 and 1.\n");
+				break;
+			}
+			deltaGiven = true;
+			printf("%lf\n", delta);
 		} else if (strcmp(para, "useCt") == 0) {
 			int temp = atoi(arg);
 			if (temp != 1 && temp != 0) {
@@ -585,10 +598,11 @@ int main(int nargs, char **args) {
 
 	C2LSH_Initializor initializor;
 
-	cnt = (nargs - 1) / 2;
-	if (cnt == 4 || (cnt == 5 && (c == 3 || c == 2))) {
+	// The mode follows from the number of parameters, not counting -delta.
+	cnt = (nargs - 1) / 2 - (deltaGiven ? 1 : 0);
+	if (cnt == 4 || cnt == 5) {
 		// Construct hash tables.
-		// Parameter list: -n -d -ds -pf [-c]
+		// Parameter list: -n -d -ds -pf [-c] [-delta]
 
 		if (nPoints != -1 && pointsDimension != -1 && ds[0] != '\0' && pf[0] != '\0') {
 
@@ -599,7 +613,7 @@ int main(int nargs, char **args) {
 			readDataSetFromFile(ds);
 
 			// Initialize the algorithm structure.
-			Initialize(&initializor, dataSetPoints, nPoints, pointsDimension, maxCoordinate, pf, c);
+			Initialize(&initializor, dataSetPoints, nPoints, pointsDimension, maxCoordinate, pf, c, true, delta);
 
 			// Output hash tables to file.
 			WriteProjectedPoints(&initializor);
@@ -647,7 +661,7 @@ int main(int nargs, char **args) {
 
 		if (nPoints != -1 && pointsDimension != -1 && ds[0] != '\0' && qn != -1 && qs[0] != '\0' && pf[0] != '\0' && gt[0] != '\0' && rf[0] != '\0') {
 
-			ProcessQueries_RAM(&initializor, ds, qn, qs, pf, gt, rf, k, c, useCt);
+			ProcessQueries_RAM(&initializor, ds, qn, qs, pf, gt, rf, k, c, useCt, delta);
 		}
 
 	} else if (cnt >= 8 && b != -1) {
@@ -671,7 +685,7 @@ int main(int nargs, char **args) {
 
 		if (nPoints != -1 && pointsDimension != -1 && ds[0] != '\0' && qn != -1 && qs[0] != '\0' && pf[0] != '\0' && gt[0] != '\0' && b != -1 && rf[0] != '\0') {
 
-			ProcessQueries_External(&initializor, ds, qn, qs, pf, gt, b, rf, k, c, useCt);
+			ProcessQueries_External(&initializor, ds, qn, qs, pf, gt, b, rf, k, c, useCt, delta);
 		} else {
 			failed = true;
 		}
